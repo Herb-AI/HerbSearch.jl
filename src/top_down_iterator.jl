@@ -160,7 +160,7 @@ function _push_shape_ids!(ids::Vector{Int}, grammar::AbstractGrammar, node::Abst
         return ids
     end
     rule = node isa AbstractUniformHole ? findfirst(node.domain) : get_rule(node)
-    push!(ids, HerbConstraints.shape_id(grammar, rule))
+    push!(ids, shape_of(grammar, rule))
     for child ∈ node.children
         _push_shape_ids!(ids, grammar, child)
     end
@@ -175,7 +175,7 @@ The priority of the partial program `tree` in an [`AbstractBFSIterator`](@ref): 
 
 - `size` is the number of nodes, counting every variable-shaped [`Hole`](@ref) as 1 (a lower bound on the size of
   any program the tree can become). `size == length(ids)`.
-- `ids` is the pre-order sequence of the `HerbConstraints.shape_id`s of the nodes: the rule's for a `RuleNode`, the one of
+- `ids` is the pre-order sequence of the `HerbGrammar.shape_of`s of the nodes: the rule's for a `RuleNode`, the one of
   the domain's rules for a [`UniformHole`](@ref) (a single shape), and 0 for a variable-shaped `Hole` (which has no
   children).
 

@@ -1,5 +1,4 @@
 @testitem "Top-down order" setup = [TestSetup] begin
-using HerbConstraints: shape_id
 using HerbSearch: bfs_priority, BFSPriority, TopDownState, requeue_fast_path, priority_function,
     AbstractBFSIterator, AbstractUniformIterator
 
@@ -228,14 +227,14 @@ end
 
     @testset "BFS priority" begin
         g = grammar_shapes
-        @test [shape_id(g, r) for r ∈ 1:10] == [1, 1, 1, 4, 4, 6, 7, 8, 9, 10]
+        @test [shape_of(g, r) for r ∈ 1:10] == [1, 1, 1, 2, 2, 3, 4, 5, 6, 7]
         hole_int = Hole(get_domain(g, :Int))
         hole_bool = Hole(get_domain(g, :Bool))
         plus = RuleNode(4, [hole_int, hole_int])
         times = UniformHole(BitVector([0, 0, 0, 1, 1, 0, 0, 0, 0, 0]), [hole_int, RuleNode(2)])
         @test bfs_priority(g, hole_int).ids == [0]
-        @test bfs_priority(g, plus).ids == [4, 0, 0]
-        @test bfs_priority(g, times).ids == [4, 0, 1]
+        @test bfs_priority(g, plus).ids == [2, 0, 0]
+        @test bfs_priority(g, times).ids == [2, 0, 1]
         # parent < child: filling a hole adds nodes, or replaces a 0 at the same size
         @test isless(bfs_priority(g, hole_int), bfs_priority(g, plus))
         @test isless(bfs_priority(g, plus), bfs_priority(g, times))
