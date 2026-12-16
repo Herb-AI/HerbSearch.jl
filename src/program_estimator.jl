@@ -134,7 +134,8 @@ function count_programs_by_size(counts::ProgramCounts{T}, node::AbstractRuleNode
     n_rules = node isa AbstractHole ? length(findall(node.domain)) : 1
     children = zeros(T, counts.max_size + 1)
     children[1] = one(T)
-    for child ∈ get_children(node)
+    # HerbCore's, not HerbSearch's `get_children` of a `CombineAddress` (bottom_up_iterator.jl)
+    for child ∈ HerbCore.get_children(node)
         child_by_size = count_programs_by_size(counts, child)
         children = T[_add_child(children, child_by_size, s) for s ∈ 0:counts.max_size]
     end
