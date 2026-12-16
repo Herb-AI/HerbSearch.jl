@@ -1,4 +1,150 @@
 """
+    ProgramCounts(grammar::AbstractGrammar, max_size::Int; numtype=BigInt)
+
+The number of programs of every type and every size up to `max_size`, computed once and reusable for many questions
+about the same grammar: [`count_programs`](@ref) and [`count_programs_by_size`](@ref) take it in place of the grammar,
+for a type or for a partial program.
+
+The size of a program is its number of nodes (`length`). Constraints are *not* taken into account. The counts belong to
+the grammar as it is now: build new ones after adding or removing rules.
+
+# Fields
+- `by_type[type][s]`: the number of programs of type `type` with exactly `s` nodes.
+- `by_childtypes[types][s+1]`: the number of ways to fill children of the given types with exactly `s` nodes in total.
+  It holds the child types of every rule and all their prefixes, so `by_childtypes[child_types(grammar, rule)][s]` is
+  the number of programs with exactly `s` nodes that have `rule` at the root.
+
+```jldoctest
+julia> g = @csgrammar begin
+           Real = 1 | 2
+           Real = Real * Real
+       end;
+
+julia> counts = ProgramCounts(g, 5);
+
+julia> count_programs(counts, :Real)
+22
+
+julia> count_programs(counts, :Real, max_size=3)
+6
+
+julia> count_programs(counts, RuleNode(3, [RuleNode(1), Hole(get_domain(g, :Real))])) # 1 * Real
+6
+```
+"""
+struct ProgramCounts{T<:Integer,G<:AbstractGrammar}
+    grammar::G
+    max_size::Int
+    by_type::Dict{Symbol,Vector{T}}
+    by_childtypes::Dict{Vector{Symbol},Vector{T}}
+end
+
+function ProgramCounts(grammar::AbstractGrammar, max_size::Int; numtype::Type{<:Integer}=BigInt)
+    return _program_counts(grammar, max(max_size, 0), numtype)
+end
+
+# One pass over the sizes. Rules of the same shape have the same counts, so every shape is handled once. The child
+# types are handled prefix by prefix, so each entry is a single sum: the last child's size against the rest.
+function _program_counts(grammar::AbstractGrammar, max_size::Int, ::Type{T}) where {T<:Integer}
+    shapes = Tuple{Symbol,Vector{Symbol},Int}[]
+    for shape ∈ byshape(grammar)
+        rule = findfirst(shape)
+        push!(shapes, (return_type(grammar, rule), child_types(grammar, rule), count(shape)))
+    end
+
+    by_type = Dict{Symbol,Vector{T}}(type => zeros(T, max_size) for type ∈ nonterminals(grammar))
+    by_childtypes = Dict{Vector{Symbol},Vector{T}}()
+    for (_, childtypes, _) ∈ shapes, j ∈ 0:length(childtypes)
+        get!(() -> zeros(T, max_size + 1), by_childtypes, childtypes[1:j])
+    end
+    if haskey(by_childtypes, Symbol[])
+        by_childtypes[Symbol[]][1] = one(T)
+    end
+    prefixes = sort!(filter(!isempty, collect(keys(by_childtypes))); by=length)
+
+    for size ∈ 1:max_size
+        for (type, childtypes, n_rules) ∈ shapes
+            # The rule itself takes up one node, the children the other `size - 1`.
+            by_type[type][size] += n_rules * by_childtypes[childtypes][size]
+        end
+        for prefix ∈ prefixes
+            by_childtypes[prefix][size+1] = _add_child(by_childtypes[prefix[1:end-1]], by_type[prefix[end]], size)
+        end
+    end
+    return ProgramCounts{T,typeof(grammar)}(grammar, max_size, by_type, by_childtypes)
+end
+
+"""
+    _add_child(siblings::Vector{T}, child::Vector{T}, size::Int)::T
+
+The number of ways to fill some siblings and one more child with exactly `size` nodes in total, where `siblings[s+1]` is
+the number of ways to fill the siblings with `s` nodes, and `child[s]` the number of programs of `s` nodes for the child.
+"""
+function _add_child(siblings::Vector{T}, child::Vector{T}, size::Int)::T where {T<:Integer}
+    total = zero(T)
+    for s ∈ 1:size
+        (iszero(child[s]) || iszero(siblings[size-s+1])) && continue
+        total += siblings[size-s+1] * child[s]
+    end
+    return total
+end
+
+"""
+    count_programs(counts::ProgramCounts, program::Union{Symbol,AbstractRuleNode}; max_size=counts.max_size)
+
+Counts the programs with at most `max_size` nodes, from precomputed [`ProgramCounts`](@ref): all programs of a type
+(a `Symbol`), or all completions of a partial program.
+
+In a partial program, a hole can be filled with any rule in its domain. The nodes that are already there count towards
+the size. Constraints are *not* taken into account.
+"""
+function count_programs(
+    counts::ProgramCounts{T},
+    program::Union{Symbol,AbstractRuleNode};
+    max_size::Int=counts.max_size
+)::T where {T}
+    if max_size > counts.max_size
+        throw(ArgumentError("The counts go up to size $(counts.max_size), not up to $max_size."))
+    end
+    by_size = count_programs_by_size(counts, program)
+    return sum(@view(by_size[1:max(max_size, 0)]); init=zero(T))
+end
+
+"""
+    count_programs_by_size(counts::ProgramCounts, program::Union{Symbol,AbstractRuleNode})
+
+Returns a vector `v` of length `counts.max_size`, where `v[s]` is the number of programs of a type (a `Symbol`), or of
+completions of a partial program, with exactly `s` nodes. See [`count_programs`](@ref).
+"""
+function count_programs_by_size(counts::ProgramCounts{T}, type::Symbol)::Vector{T} where {T}
+    _assert_symbol(counts.grammar, type)
+    return copy(counts.by_type[type])
+end
+
+function count_programs_by_size(counts::ProgramCounts{T}, node::AbstractRuleNode)::Vector{T} where {T}
+    by_size = zeros(T, counts.max_size)
+    if !isuniform(node)
+        # The children aren't known yet: any program with one of the hole's rules at the root.
+        for rule ∈ findall(node.domain)
+            by_size .+= @view counts.by_childtypes[child_types(counts.grammar, rule)][1:counts.max_size]
+        end
+        return by_size
+    end
+    # The children are known, and the same for every rule in the domain of a uniform hole.
+    n_rules = node isa AbstractHole ? length(findall(node.domain)) : 1
+    children = zeros(T, counts.max_size + 1)
+    children[1] = one(T)
+    for child ∈ get_children(node)
+        child_by_size = count_programs_by_size(counts, child)
+        children = T[_add_child(children, child_by_size, s) for s ∈ 0:counts.max_size]
+    end
+    for s ∈ 1:counts.max_size
+        by_size[s] = n_rules * children[s]
+    end
+    return by_size
+end
+
+"""
     count_programs(grammar::AbstractGrammar, start_symbol::Symbol; max_depth=nothing, max_size=nothing, numtype=BigInt)
 
 Counts how many programs of type `start_symbol` a grammar holds, without enumerating them.
@@ -16,6 +162,9 @@ yields.
 Counts grow doubly exponentially in the depth, which is why they are computed with `BigInt`
 by default. Pass `numtype=Int` for speed if the result is known to fit, but note that
 overflow is silent.
+
+To count more than once for the same grammar, or to count the completions of a partial
+program, use [`ProgramCounts`](@ref).
 
 ```jldoctest
 julia> g = @csgrammar begin
@@ -86,17 +235,18 @@ function count_programs_by_size(
     _assert_symbol(grammar, start_symbol)
     max_size ≤ 0 && return zeros(numtype, 0)
 
-    # A program of at most `max_size` nodes has depth at most `max_size`, so bounding the
-    # depth by `max_size` does not lose any program. This lets a single depth-layered
-    # recursion handle the depth-only, size-only and combined case.
-    depth_bound = isnothing(max_depth) ? max_size : min(max_depth, max_size)
-    depth_bound ≤ 0 && return zeros(numtype, max_size)
+    # A program of at most `max_size` nodes has depth at most `max_size`, so a larger depth
+    # bound does not exclude anything. Without a depth bound, one pass over the sizes is enough.
+    if isnothing(max_depth) || max_depth ≥ max_size
+        return ProgramCounts(grammar, max_size; numtype).by_type[start_symbol]
+    end
+    max_depth ≤ 0 && return zeros(numtype, max_size)
 
     types = collect(keys(grammar.bytype))
     # `counts[type][s]` = number of programs of that type with exactly `s` nodes and a depth
     # of at most the depth of the current layer. The layer for depth 0 is all-zeros.
     counts = Dict(type => zeros(numtype, max_size) for type ∈ types)
-    for _ ∈ 1:depth_bound
+    for _ ∈ 1:max_depth
         next = Dict(type => zeros(numtype, max_size) for type ∈ types)
         for type ∈ types, rule ∈ grammar[type]
             childtypes = child_types(grammar, rule)

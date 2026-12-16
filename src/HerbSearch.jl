@@ -103,6 +103,7 @@ export
     get_bank,
 
     divide_and_conquer,
+    ProgramCounts,
     count_programs,
     count_programs_by_size,
     EvaluationError,
