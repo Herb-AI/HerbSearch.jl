@@ -160,7 +160,7 @@ function _push_shape_ids!(ids::Vector{Int}, grammar::AbstractGrammar, node::Abst
         return ids
     end
     rule = node isa AbstractUniformHole ? findfirst(node.domain) : get_rule(node)
-    push!(ids, shape_id(grammar, rule))
+    push!(ids, HerbConstraints.shape_id(grammar, rule))
     for child ∈ node.children
         _push_shape_ids!(ids, grammar, child)
     end

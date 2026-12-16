@@ -1,7 +1,7 @@
-using HerbCore, HerbGrammar, HerbConstraints, HerbSearch
+@testitem "Top-down order" setup = [TestSetup] begin
+using HerbConstraints: shape_id
 using HerbSearch: bfs_priority, BFSPriority, TopDownState, requeue_fast_path, priority_function,
     AbstractBFSIterator, AbstractUniformIterator
-using Test
 
 # The order of the top-down iterators must not depend on the constraints: with constraints, an iterator gives the
 # programs it gives without them, in the same order, minus the ones the constraints remove.
@@ -312,4 +312,5 @@ end
             end
         end
     end
+end
 end
