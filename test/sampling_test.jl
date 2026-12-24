@@ -85,4 +85,110 @@
 
         end
     end
+
+    @testset "RandomSearchIterator undoes dead ends (#196)" begin
+        @testset "No program satisfies the constraints" begin
+            grammar = @csgrammar begin
+                S = 1
+                S = f(S)
+            end
+            addconstraint!(grammar, Contains(1))
+            addconstraint!(grammar, Forbidden(RuleNode(1)))
+
+            iter = HerbSearch.RandomSearchIterator(grammar, :S, max_depth=3)
+            @test isnothing(iterate(iter))
+        end
+
+        @testset "The initial state is already infeasible" begin
+            grammar = @csgrammar begin
+                S = 1
+            end
+            addconstraint!(grammar, Forbidden(RuleNode(1)))
+
+            iter = HerbSearch.RandomSearchIterator(grammar, :S, max_depth=3)
+            @test isnothing(iterate(iter))
+        end
+
+        @testset "Dead ends are undone" begin
+            # `h` makes the program larger than `max_size`, but that only shows after it has been chosen
+            grammar = @csgrammar begin
+                S = f(A, A)
+                A = g(B)
+                A = h(B, B)
+                B = 2
+                B = k(B)
+            end
+            only_program = RuleNode(1, [RuleNode(2, [RuleNode(4)]), RuleNode(2, [RuleNode(4)])])
+            iter = HerbSearch.RandomSearchIterator(grammar, :S, max_size=5, max_depth=6)
+            nr_programs = 0
+            for program in Iterators.take(iter, 100)
+                nr_programs += 1
+                @test program == only_program
+            end
+            @test nr_programs == 100
+        end
+
+        @testset "The solver is restored if there is no program" begin
+            # The constraints contradict each other, but the solver only notices that after some choices.
+            # With `max_depth=5` there are too many combinations to try them all.
+            grammar = @csgrammar begin
+                X = 1 | 2 | x
+                X = X + X
+                X = X * X
+            end
+            addconstraint!(grammar, Contains(3))
+            addconstraint!(grammar, Forbidden(RuleNode(3)))
+            for max_depth in (2, 3, 5)
+                iter = HerbSearch.RandomSearchIterator(grammar, :X, max_depth=max_depth)
+                before = deepcopy(get_tree(iter.solver))
+                @test isfeasible(iter.solver)
+                @test isnothing(iterate(iter))
+                @test isfeasible(iter.solver)
+                @test get_tree(iter.solver) == before
+                @test isempty(iter.path)
+            end
+        end
+
+        @testset "Stochastic search does not run into dead ends" begin
+            grammar = @csgrammar begin
+                S = x
+                S = -S
+                S = abs(A)
+                A = -B
+                A = B + B
+                B = 2
+                B = 3
+            end
+            examples = [IOExample(Dict(:x => x), 1000x) for x in 1:3]
+            for seed in 1:10
+                Random.seed!(seed)
+                iter = MHSearchIterator(grammar, :S, examples, mean_squared_error, max_depth=3)
+                nr_programs = 0
+                for program in Iterators.take(iter, 100)
+                    nr_programs += 1
+                    @test depth(program) <= 3
+                end
+                @test nr_programs == 100
+            end
+        end
+    end
+
+    @testset "Filling a hole below the root respects max_depth (#196)" begin
+        grammar = @csgrammar begin
+            S = x
+            S = -S
+            S = abs(A)
+            A = -B
+            A = B + B
+            B = 2
+            B = 3
+        end
+        # In `-hole`, `abs(A)` needs depth 4, so `x` and `-x` are the only ways to stay within depth 3
+        for _ in 1:50
+            solver = GenericSolver(grammar, RuleNode(2, [Hole(get_domain(grammar, :S))]), max_depth=3)
+            iter = HerbSearch.RandomSearchIterator(solver, [1])
+            program, _ = iterate(iter)
+            @test program in [RuleNode(2, [RuleNode(1)]), RuleNode(2, [RuleNode(2, [RuleNode(1)])])]
+        end
+    end
 end
