@@ -168,4 +168,24 @@
         @test length(mlfs_programs) == 6
         @test all(p ∈ mlfs_programs for p ∈ answer_programs)
     end
+
+    @testset "Collecting the first programs of an iterator" begin
+        grammar = @csgrammar begin
+            Number = |(1:2)
+            Number = x
+            Number = Number + Number
+            Number = Number * Number
+        end
+        iter() = BFSIterator(grammar, :Number, max_depth=3)
+
+        # `Iterators.take` asks for the size of the iterator's type, not of the iterator itself
+        @test Base.IteratorSize(typeof(iter())) == Base.SizeUnknown()
+        @test Base.IteratorSize(MHSearchIterator) == Base.SizeUnknown()
+
+        expected = RuleNode[]
+        for program in Iterators.take(iter(), 100)
+            push!(expected, freeze_state(program))
+        end
+        @test [freeze_state(program) for program in Iterators.take(iter(), 100)] == expected
+    end
 end
