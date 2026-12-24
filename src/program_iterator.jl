@@ -85,7 +85,7 @@ function HerbConstraints.get_max_size(pi::ProgramIterator)
     return get_max_size(get_solver(pi))
 end
 
-Base.IteratorSize(::ProgramIterator) = Base.SizeUnknown()
+Base.IteratorSize(::Type{<:ProgramIterator}) = Base.SizeUnknown()
 
 Base.eltype(::ProgramIterator) = Union{RuleNode,StateHole}
 
