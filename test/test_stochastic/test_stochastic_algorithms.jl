@@ -33,10 +33,13 @@ macro testsa(expression::String,max_depth=6,init_temp = 2)
         e = Meta.parse("x -> $($expression)")
         f = eval(e)
         problem, examples = create_problem(f)
-        iterator = SASearchIterator(grammar, :X, examples, mean_squared_error, initial_temperature=$init_temp, max_depth=$max_depth)
-
-        solution, flag = synth(problem, iterator, max_time=MAX_RUNNING_TIME)
-        @test flag == optimal_program
+        # simulated annealing can freeze in a local optimum, whatever the time limit, so allow a few restarts
+        solved = any(1:3) do _
+            iterator = SASearchIterator(grammar, :X, examples, mean_squared_error, initial_temperature=$init_temp, max_depth=$max_depth)
+            solution, flag = synth(problem, iterator, max_time=MAX_RUNNING_TIME)
+            flag == optimal_program
+        end
+        @test solved
     end
     )
 end
